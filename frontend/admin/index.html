@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Bus — Admin Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href='https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css' rel='stylesheet' />
+<script src='https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js'></script>
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Inter',sans-serif; background:#060d1a; color:#e2e8f0; min-height:100vh; }
+
+/* LOGIN */
+#login-screen {
+  min-height:100vh; display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(135deg,#060d1a 0%,#0f2744 100%);
+}
+.login-box {
+  background:#0d1f35; border:1px solid #1e3a5f; border-radius:20px;
+  padding:40px 32px; width:90%; max-width:380px;
+}
+.login-logo { text-align:center; margin-bottom:28px; }
+.login-logo .icon { font-size:44px; }
+.login-logo h1 { font-size:20px; font-weight:700; margin-top:8px; }
+.login-logo p { font-size:12px; color:#64748b; margin-top:4px; }
+.form-group { margin-bottom:16px; }
+.form-group label { display:block; font-size:11px; font-weight:600; color:#64748b; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.5px; }
+.form-group input { width:100%; padding:12px 14px; background:#060d1a; border:1px solid #1e3a5f; border-radius:10px; color:#e2e8f0; font-size:14px; outline:none; }
+.form-group input:focus { border-color:#3b82f6; }
+.btn-login { width:100%; padding:13px; background:linear-gradient(135deg,#1d4ed8,#1e40af); border:none; border-radius:10px; color:white; font-size:15px; font-weight:600; cursor:pointer; margin-top:8px; }
+.login-err { color:#fca5a5; font-size:13px; text-align:center; margin-top:10px; display:none; }
+
+/* DASHBOARD */
+#dashboard { display:none; }
+
+/* SIDEBAR */
+.sidebar {
+  position:fixed; left:0; top:0; bottom:0; width:220px;
+  background:#0d1f35; border-right:1px solid #1e3a5f;
+  display:flex; flex-direction:column; z-index:100;
+}
+.sidebar-logo { padding:20px 16px; border-bottom:1px solid #1e3a5f; }
+.sidebar-logo h2 { font-size:15px; font-weight:700; }
+.sidebar-logo p { font-size:11px; color:#64748b; margin-top:2px; }
+.nav-items { padding:16px 0; flex:1; }
+.nav-item {
+  display:flex; align-items:center; gap:10px; padding:10px 16px;
+  color:#64748b; cursor:pointer; font-size:14px; font-weight:500;
+  border-left:3px solid transparent; transition:all 0.2s;
+}
+.nav-item:hover { color:#e2e8f0; background:rgba(59,130,246,0.1); }
+.nav-item.active { color:#3b82f6; border-left-color:#3b82f6; background:rgba(59,130,246,0.1); }
+.nav-item .icon { font-size:18px; }
+.sidebar-bottom { padding:16px; border-top:1px solid #1e3a5f; }
+.btn-logout { width:100%; padding:10px; background:none; border:1px solid #1e3a5f; border-radius:8px; color:#64748b; cursor:pointer; font-size:13px; }
+
+/* MAIN */
+.main { margin-left:220px; padding:24px; min-height:100vh; }
+.page-header { margin-bottom:24px; }
+.page-header h1 { font-size:22px; font-weight:700; }
+.page-header p { font-size:13px; color:#64748b; margin-top:4px; }
+
+/* STATS GRID */
+.stats-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+.stat-card {
+  background:#0d1f35; border:1px solid #1e3a5f; border-radius:16px;
+  padding:20px; position:relative; overflow:hidden;
+}
+.stat-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; }
+.stat-card.blue::before { background:linear-gradient(90deg,#3b82f6,#1d4ed8); }
+.stat-card.green::before { background:linear-gradient(90deg,#22c55e,#16a34a); }
+.stat-card.red::before { background:linear-gradient(90deg,#ef4444,#dc2626); }
+.stat-card.orange::before { background:linear-gradient(90deg,#f59e0b,#d97706); }
+.stat-val { font-size:32px; font-weight:700; margin-bottom:4px; }
+.stat-card.blue .stat-val { color:#3b82f6; }
+.stat-card.green .stat-val { color:#22c55e; }
+.stat-card.red .stat-val { color:#ef4444; }
+.stat-card.orange .stat-val { color:#f59e0b; }
+.stat-lbl { font-size:12px; color:#64748b; text-transform:uppercase; letter-spacing:0.5px; }
+
+/* CONTENT GRID */
+.content-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
+.card { background:#0d1f35; border:1px solid #1e3a5f; border-radius:16px; overflow:hidden; }
+.card-header { padding:16px 20px; border-bottom:1px solid #1e3a5f; display:flex; align-items:center; justify-content:space-between; }
+.card-header h3 { font-size:15px; font-weight:600; }
+.card-body { padding:16px 20px; }
+
+/* BUS STATUS */
+.bus-status-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+.bus-stat { background:#060d1a; border:1px solid #1e3a5f; border-radius:10px; padding:14px; text-align:center; }
+.bus-stat .val { font-size:24px; font-weight:700; color:#3b82f6; }
+.bus-stat .lbl { font-size:11px; color:#64748b; margin-top:4px; text-transform:uppercase; }
+.status-badge { display:inline-block; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:600; }
+.status-badge.moving { background:#052e16; color:#22c55e; }
+.status-badge.stopped { background:#450a0a; color:#ef4444; }
+.status-badge.slow { background:#431407; color:#f59e0b; }
+
+/* MAP */
+#admin-map { height:280px; border-radius:0 0 16px 16px; }
+
+/* TABLE */
+.data-table { width:100%; border-collapse:collapse; }
+.data-table th { padding:10px 14px; text-align:left; font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.5px; border-bottom:1px solid #1e3a5f; }
+.data-table td { padding:12px 14px; font-size:13px; border-bottom:1px solid #0f2744; }
+.data-table tr:last-child td { border-bottom:none; }
+.data-table tr:hover td { background:rgba(59,130,246,0.05); }
+.badge { display:inline-block; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:600; }
+.badge.pending { background:#431407; color:#f59e0b; }
+.badge.resolved { background:#052e16; color:#22c55e; }
+.badge.accident { background:#450a0a; color:#ef4444; }
+.badge.breakdown { background:#431407; color:#f59e0b; }
+.badge.puncture { background:#1e1b4b; color:#a5b4fc; }
+.badge.other { background:#1e293b; color:#94a3b8; }
+.btn-sm { padding:5px 10px; border:none; border-radius:6px; font-size:12px; cursor:pointer; font-weight:500; }
+.btn-danger { background:#450a0a; color:#ef4444; }
+.btn-danger:hover { background:#ef4444; color:white; }
+.btn-resolve { background:#052e16; color:#22c55e; }
+.btn-resolve:hover { background:#22c55e; color:white; }
+
+/* SECTIONS */
+.section { display:none; }
+.section.active { display:block; }
+
+/* ALERT BANNER */
+.alert-banner {
+  position:fixed; top:20px; right:20px; z-index:200;
+  background:#450a0a; border:1px solid #ef4444; border-radius:12px;
+  padding:14px 20px; max-width:300px; display:none; animation:slideIn 0.3s ease;
+}
+.alert-banner.show { display:block; }
+.alert-banner h4 { color:#ef4444; font-size:14px; font-weight:700; }
+.alert-banner p { color:#fca5a5; font-size:13px; margin-top:4px; }
+@keyframes slideIn { from{transform:translateX(20px);opacity:0} to{transform:translateX(0);opacity:1} }
+
+/* SEARCH */
+.search-bar { width:100%; padding:10px 14px; background:#060d1a; border:1px solid #1e3a5f; border-radius:10px; color:#e2e8f0; font-size:14px; outline:none; margin-bottom:16px; }
+.search-bar:focus { border-color:#3b82f6; }
+
+/* EMPTY STATE */
+.empty-state { text-align:center; padding:40px; color:#64748b; }
+.empty-state .icon { font-size:40px; margin-bottom:12px; }
+
+/* SCROLLABLE */
+.scrollable { max-height:300px; overflow-y:auto; }
+.scrollable::-webkit-scrollbar { width:4px; }
+.scrollable::-webkit-scrollbar-track { background:transparent; }
+.scrollable::-webkit-scrollbar-thumb { background:#1e3a5f; border-radius:2px; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo">
+      <div class="icon">⚙️</div>
+      <h1>Admin Dashboard</h1>
+      <p>Smart Bus Management System</p>
+    </div>
+    <div class="form-group">
+      <label>Username</label>
+      <input type="text" id="admin-user" placeholder="admin">
+    </div>
+    <div class="form-group">
+      <label>Password</label>
+      <input type="password" id="admin-pass" placeholder="••••••••">
+    </div>
+    <button class="btn-login" onclick="adminLogin()">Login to Dashboard</button>
+    <div class="login-err" id="login-err">Invalid credentials</div>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-logo">
+      <h2>🚌 Smart Bus</h2>
+      <p>Admin Dashboard</p>
+    </div>
+    <div class="nav-items">
+      <div class="nav-item active" onclick="showSection('overview')"><span class="icon">📊</span> Overview</div>
+      <div class="nav-item" onclick="showSection('students')"><span class="icon">👥</span> Students</div>
+      <div class="nav-item" onclick="showSection('emergencies')"><span class="icon">🚨</span> Emergencies</div>
+      <div class="nav-item" onclick="showSection('complaints')"><span class="icon">📝</span> Complaints</div>
+      <div class="nav-item" onclick="showSection('map')"><span class="icon">🗺️</span> Live Map</div>
+    </div>
+    <div class="sidebar-bottom">
+      <button class="btn-logout" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <div class="main">
+
+    <!-- OVERVIEW -->
+    <div class="section active" id="section-overview">
+      <div class="page-header">
+        <h1>Overview</h1>
+        <p>Real-time system status</p>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card blue">
+          <div class="stat-val" id="stat-students">0</div>
+          <div class="stat-lbl">Total Students</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-val" id="stat-emergencies">0</div>
+          <div class="stat-lbl">Active Emergencies</div>
+        </div>
+        <div class="stat-card orange">
+          <div class="stat-val" id="stat-complaints">0</div>
+          <div class="stat-lbl">Pending Complaints</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-val" id="stat-speed">0</div>
+          <div class="stat-lbl">Bus Speed km/h</div>
+        </div>
+      </div>
+      <div class="content-grid">
+        <div class="card">
+          <div class="card-header">
+            <h3>🚌 Bus Status</h3>
+            <span class="status-badge stopped" id="bus-badge">Stopped</span>
+          </div>
+          <div class="card-body">
+            <div class="bus-status-grid">
+              <div class="bus-stat"><div class="val" id="ov-speed">0</div><div class="lbl">Speed km/h</div></div>
+              <div class="bus-stat"><div class="val" id="ov-status">--</div><div class="lbl">Status</div></div>
+              <div class="bus-stat"><div class="val" id="ov-update">--</div><div class="lbl">Last Update</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>🚨 Recent Emergencies</h3></div>
+          <div class="card-body scrollable" id="recent-emergencies">
+            <div class="empty-state"><div class="icon">✅</div><p>No active emergencies</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STUDENTS -->
+    <div class="section" id="section-students">
+      <div class="page-header"><h1>Students</h1><p>Manage registered students</p></div>
+      <div class="card">
+        <div class="card-header"><h3>👥 All Students (<span id="student-count">0</span>)</h3></div>
+        <div class="card-body">
+          <input class="search-bar" placeholder="Search by name, stop, department..." oninput="filterStudents(this.value)">
+          <div class="scrollable">
+            <table class="data-table">
+              <thead><tr><th>Username</th><th>Reg No</th><th>Stop</th><th>Dept</th><th>Year</th><th>Action</th></tr></thead>
+              <tbody id="students-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EMERGENCIES -->
+    <div class="section" id="section-emergencies">
+      <div class="page-header"><h1>Emergencies</h1><p>Student emergency alerts</p></div>
+      <div class="card">
+        <div class="card-header"><h3>🚨 All Alerts</h3></div>
+        <div class="card-body scrollable">
+          <table class="data-table">
+            <thead><tr><th>Student</th><th>Type</th><th>Description</th><th>Time</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="emergencies-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- COMPLAINTS -->
+    <div class="section" id="section-complaints">
+      <div class="page-header"><h1>Complaints</h1><p>Student complaints management</p></div>
+      <div class="card">
+        <div class="card-header"><h3>📝 All Complaints</h3></div>
+        <div class="card-body scrollable">
+          <table class="data-table">
+            <thead><tr><th>Student</th><th>Message</th><th>Time</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="complaints-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAP -->
+    <div class="section" id="section-map">
+      <div class="page-header"><h1>Live Map</h1><p>Real-time bus location</p></div>
+      <div class="card">
+        <div class="card-header"><h3>🗺️ Bus Location</h3></div>
+        <div id="admin-map"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ALERT BANNER -->
+<div class="alert-banner" id="alert-banner">
+  <h4>🚨 Emergency Alert!</h4>
+  <p id="alert-text">New emergency reported</p>
+</div>
+
+<script>
+const SERVER = 'http://localhost:5000';
+let adminToken = localStorage.getItem('admin_token');
+let allStudents = [];
+let adminMap, adminBusMarker, socket;
+
+window.onload = () => {
+  if (adminToken) showDashboard();
+};
+
+// ── AUTH ──────────────────────────────────────────
+async function adminLogin() {
+  const username = document.getElementById('admin-user').value.trim();
+  const password = document.getElementById('admin-pass').value;
+  try {
+    const res = await fetch(`${SERVER}/api/auth/admin-login`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username, password})
+    });
+    const data = await res.json();
+    if (!res.ok) { document.getElementById('login-err').style.display='block'; return; }
+    adminToken = data.token;
+    localStorage.setItem('admin_token', adminToken);
+    showDashboard();
+  } catch(e) { document.getElementById('login-err').style.display='block'; }
+}
+
+function logout() {
+  localStorage.clear();
+  location.reload();
+}
+
+// ── DASHBOARD ─────────────────────────────────────
+function showDashboard() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  loadStats();
+  loadStudents();
+  loadEmergencies();
+  loadComplaints();
+  initSocket();
+  setInterval(() => { loadStats(); loadEmergencies(); loadComplaints(); }, 15000);
+}
+
+function showSection(name) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById(`section-${name}`).classList.add('active');
+  event.currentTarget.classList.add('active');
+  if (name === 'map') setTimeout(initAdminMap, 100);
+}
+
+// ── STATS ─────────────────────────────────────────
+async function loadStats() {
+  try {
+    const res = await fetch(`${SERVER}/api/admin/stats`, {
+      headers:{'Authorization':`Bearer ${adminToken}`}
+    });
+    const data = await res.json();
+    document.getElementById('stat-students').textContent = data.total_students;
+    document.getElementById('stat-emergencies').textContent = data.unresolved_emergencies;
+    document.getElementById('stat-complaints').textContent = data.pending_complaints;
+  } catch(e) {}
+}
+
+// ── STUDENTS ──────────────────────────────────────
+async function loadStudents() {
+  try {
+    const res = await fetch(`${SERVER}/api/admin/students`, {
+      headers:{'Authorization':`Bearer ${adminToken}`}
+    });
+    allStudents = await res.json();
+    document.getElementById('student-count').textContent = allStudents.length;
+    renderStudents(allStudents);
+  } catch(e) {}
+}
+
+function renderStudents(students) {
+  const tbody = document.getElementById('students-tbody');
+  if (!students.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px">No students registered</td></tr>';
+    return;
+  }
+  tbody.innerHTML = students.map(s => `
+    <tr>
+      <td>${s.username}</td>
+      <td>${s.regno || '--'}</td>
+      <td>${s.stop}</td>
+      <td><span class="badge other">${s.department}</span></td>
+      <td>Year ${s.year}</td>
+      <td><button class="btn-sm btn-danger" onclick="deleteStudent('${s._id}')">Delete</button></td>
+    </tr>
+  `).join('');
+}
+
+function filterStudents(query) {
+  const q = query.toLowerCase();
+  const filtered = allStudents.filter(s =>
+    s.username.toLowerCase().includes(q) ||
+    (s.stop||'').toLowerCase().includes(q) ||
+    (s.department||'').toLowerCase().includes(q)
+  );
+  renderStudents(filtered);
+}
+
+async function deleteStudent(id) {
+  if (!confirm('Delete this student?')) return;
+  await fetch(`${SERVER}/api/admin/students/${id}`, {
+    method:'DELETE', headers:{'Authorization':`Bearer ${adminToken}`}
+  });
+  loadStudents();
+  loadStats();
+}
+
+// ── EMERGENCIES ───────────────────────────────────
+async function loadEmergencies() {
+  try {
+    const res = await fetch(`${SERVER}/api/emergency`, {
+      headers:{'Authorization':`Bearer ${adminToken}`}
+    });
+    const data = await res.json();
+    const tbody = document.getElementById('emergencies-tbody');
+    const recentEl = document.getElementById('recent-emergencies');
+
+    if (!data.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px">No emergencies</td></tr>';
+      recentEl.innerHTML = '<div class="empty-state"><div class="icon">✅</div><p>No active emergencies</p></div>';
+      return;
+    }
+
+    tbody.innerHTML = data.map(e => `
+      <tr>
+        <td>${e.username}</td>
+        <td><span class="badge ${e.type}">${e.type}</span></td>
+        <td>${e.description || '--'}</td>
+        <td style="font-size:11px;color:#64748b">${new Date(e.timestamp).toLocaleString()}</td>
+        <td><span class="badge ${e.resolved ? 'resolved' : 'pending'}">${e.resolved ? 'Resolved' : 'Active'}</span></td>
+        <td>${!e.resolved ? `<button class="btn-sm btn-resolve" onclick="resolveEmergency('${e._id}')">Resolve</button>` : ''}</td>
+      </tr>
+    `).join('');
+
+    const unresolved = data.filter(e => !e.resolved).slice(0,3);
+    recentEl.innerHTML = unresolved.length ? unresolved.map(e => `
+      <div style="padding:10px 0;border-bottom:1px solid #0f2744">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-weight:600;font-size:13px">${e.username}</span>
+          <span class="badge ${e.type}">${e.type}</span>
+        </div>
+        <div style="font-size:12px;color:#64748b;margin-top:4px">${e.description || 'No description'}</div>
+      </div>
+    `).join('') : '<div class="empty-state"><div class="icon">✅</div><p>No active emergencies</p></div>';
+  } catch(e) {}
+}
+
+async function resolveEmergency(id) {
+  await fetch(`${SERVER}/api/emergency/${id}/resolve`, {
+    method:'PATCH', headers:{'Authorization':`Bearer ${adminToken}`}
+  });
+  loadEmergencies();
+  loadStats();
+}
+
+// ── COMPLAINTS ────────────────────────────────────
+async function loadComplaints() {
+  try {
+    const res = await fetch(`${SERVER}/api/complaints`, {
+      headers:{'Authorization':`Bearer ${adminToken}`}
+    });
+    const data = await res.json();
+    const tbody = document.getElementById('complaints-tbody');
+    if (!data.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px">No complaints</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map(c => `
+      <tr>
+        <td>${c.username}</td>
+        <td>${c.message}</td>
+        <td style="font-size:11px;color:#64748b">${new Date(c.timestamp).toLocaleString()}</td>
+        <td><span class="badge ${c.status === 'pending' ? 'pending' : 'resolved'}">${c.status}</span></td>
+        <td>${c.status === 'pending' ? `<button class="btn-sm btn-resolve" onclick="resolveComplaint('${c._id}')">Resolve</button>` : ''}</td>
+      </tr>
+    `).join('');
+  } catch(e) {}
+}
+
+async function resolveComplaint(id) {
+  await fetch(`${SERVER}/api/complaints/${id}/status`, {
+    method:'PATCH',
+    headers:{'Content-Type':'application/json','Authorization':`Bearer ${adminToken}`},
+    body: JSON.stringify({status:'resolved'})
+  });
+  loadComplaints();
+  loadStats();
+}
+
+// ── MAP ───────────────────────────────────────────
+function initAdminMap() {
+  if (adminMap) return;
+  adminMap = new maplibregl.Map({
+    container: 'admin-map',
+    style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+    center: [76.9558, 11.0168],
+    zoom: 13
+  });
+  adminMap.addControl(new maplibregl.NavigationControl());
+  const el = document.createElement('div');
+  el.innerHTML = '🚌';
+  el.style.cssText = 'font-size:28px;filter:drop-shadow(0 0 6px #3b82f6)';
+  adminBusMarker = new maplibregl.Marker({element:el})
+    .setLngLat([76.9558, 11.0168])
+    .addTo(adminMap);
+}
+
+// ── WEBSOCKET ─────────────────────────────────────
+function initSocket() {
+  socket = io(SERVER);
+  socket.on('bus_location', (data) => {
+    document.getElementById('stat-speed').textContent = data.speed || 0;
+    document.getElementById('ov-speed').textContent = data.speed || 0;
+    document.getElementById('ov-status').textContent = data.status || '--';
+    document.getElementById('ov-update').textContent = data.last_update ? new Date(data.last_update).toLocaleTimeString() : '--';
+    const badge = document.getElementById('bus-badge');
+    badge.textContent = data.status;
+    badge.className = `status-badge ${(data.status||'stopped').toLowerCase()}`;
+    if (data.lat && data.lng && adminBusMarker) {
+      adminBusMarker.setLngLat([data.lng, data.lat]);
+      adminMap && adminMap.easeTo({center:[data.lng, data.lat], duration:3000});
+    }
+  });
+  socket.on('new_emergency', (data) => {
+    document.getElementById('alert-text').textContent = `${data.username} reported: ${data.type}`;
+    const banner = document.getElementById('alert-banner');
+    banner.classList.add('show');
+    setTimeout(() => banner.classList.remove('show'), 6000);
+    loadEmergencies();
+    loadStats();
+  });
+}
+</script>
+</body>
+</html>

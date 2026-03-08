@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Bus Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href='https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css' rel='stylesheet' />
+<script src='https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js'></script>
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', sans-serif; background: #0f172a; color: #f1f5f9; height: 100vh; overflow: hidden; }
+
+  /* AUTH SCREEN */
+  #auth-screen {
+    position: fixed; inset: 0; background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+    display: flex; align-items: center; justify-content: center; z-index: 1000;
+  }
+  .auth-box {
+    background: #1e293b; border: 1px solid #334155; border-radius: 20px;
+    padding: 40px 32px; width: 90%; max-width: 400px; box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+  }
+  .auth-logo { text-align: center; margin-bottom: 28px; }
+  .auth-logo .bus-icon { font-size: 48px; }
+  .auth-logo h1 { font-size: 22px; font-weight: 700; color: #f1f5f9; margin-top: 8px; }
+  .auth-logo p { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+  .tab-btns { display: flex; background: #0f172a; border-radius: 10px; padding: 4px; margin-bottom: 24px; }
+  .tab-btn { flex: 1; padding: 8px; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 500; transition: all 0.2s; background: transparent; color: #94a3b8; }
+  .tab-btn.active { background: #3b82f6; color: white; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 12px; font-weight: 500; color: #94a3b8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .form-group input, .form-group select {
+    width: 100%; padding: 12px 14px; background: #0f172a; border: 1px solid #334155;
+    border-radius: 10px; color: #f1f5f9; font-size: 14px; outline: none; transition: border 0.2s;
+  }
+  .form-group input:focus, .form-group select:focus { border-color: #3b82f6; }
+  .form-group select option { background: #1e293b; }
+  .btn-primary {
+    width: 100%; padding: 13px; background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    border: none; border-radius: 10px; color: white; font-size: 15px; font-weight: 600;
+    cursor: pointer; transition: transform 0.2s, opacity 0.2s; margin-top: 8px;
+  }
+  .btn-primary:hover { transform: translateY(-1px); opacity: 0.95; }
+  .auth-msg { text-align: center; margin-top: 12px; font-size: 13px; padding: 8px; border-radius: 8px; display: none; }
+  .auth-msg.error { background: #450a0a; color: #fca5a5; display: block; }
+  .auth-msg.success { background: #052e16; color: #86efac; display: block; }
+
+  /* MAIN APP */
+  #app-screen { display: none; height: 100vh; flex-direction: column; }
+  #map { flex: 1; width: 100%; }
+
+  /* TOP BAR */
+  .top-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    background: rgba(15,23,42,0.95); backdrop-filter: blur(10px);
+    padding: 12px 16px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid #1e3a5f;
+  }
+  .top-bar-left { display: flex; align-items: center; gap: 10px; }
+  .top-bar-left h2 { font-size: 16px; font-weight: 700; color: #f1f5f9; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; animation: pulse 2s infinite; }
+  .status-dot.active { background: #22c55e; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .logout-btn { background: none; border: 1px solid #334155; color: #94a3b8; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; }
+
+  /* BUS INFO CARD */
+  .bus-card {
+    position: fixed; top: 65px; left: 50%; transform: translateX(-50%);
+    z-index: 100; background: rgba(15,23,42,0.95); backdrop-filter: blur(10px);
+    border: 1px solid #1e3a5f; border-radius: 16px; padding: 12px 20px;
+    display: flex; gap: 24px; align-items: center;
+  }
+  .bus-stat { text-align: center; }
+  .bus-stat .val { font-size: 18px; font-weight: 700; color: #3b82f6; }
+  .bus-stat .lbl { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; }
+  .bus-divider { width: 1px; height: 30px; background: #1e3a5f; }
+
+  /* BOTTOM PANEL */
+  .bottom-panel {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+    background: rgba(15,23,42,0.97); backdrop-filter: blur(10px);
+    border-top: 1px solid #1e3a5f; border-radius: 20px 20px 0 0;
+    padding: 16px;
+  }
+  .panel-handle { width: 36px; height: 4px; background: #334155; border-radius: 2px; margin: 0 auto 16px; }
+  .eta-section { margin-bottom: 16px; }
+  .eta-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .eta-display { background: #0f172a; border: 1px solid #1e3a5f; border-radius: 12px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
+  .eta-time { font-size: 28px; font-weight: 700; color: #22c55e; }
+  .eta-time span { font-size: 14px; font-weight: 400; color: #64748b; }
+  .eta-stop { font-size: 13px; color: #94a3b8; }
+  .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .action-btn {
+    padding: 12px; border: none; border-radius: 12px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: transform 0.2s;
+  }
+  .action-btn:hover { transform: scale(0.98); }
+  .btn-emergency { background: linear-gradient(135deg, #dc2626, #991b1b); color: white; }
+  .btn-complaint { background: linear-gradient(135deg, #d97706, #92400e); color: white; }
+
+  /* MODALS */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 200;
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: #1e293b; border: 1px solid #334155; border-radius: 20px 20px 0 0;
+    padding: 24px; width: 100%; max-width: 500px;
+  }
+  .modal h3 { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
+  .modal h3.emergency { color: #ef4444; }
+  .modal h3.complaint { color: #f59e0b; }
+  .emergency-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .etype-btn {
+    padding: 12px; background: #0f172a; border: 2px solid #334155;
+    border-radius: 12px; color: #94a3b8; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: all 0.2s; text-align: center;
+  }
+  .etype-btn.selected { border-color: #ef4444; color: #ef4444; background: #450a0a; }
+  .modal textarea {
+    width: 100%; padding: 12px; background: #0f172a; border: 1px solid #334155;
+    border-radius: 10px; color: #f1f5f9; font-size: 14px; resize: none;
+    outline: none; margin-bottom: 12px; font-family: 'Inter', sans-serif;
+  }
+  .modal-btns { display: flex; gap: 10px; }
+  .btn-cancel { flex: 1; padding: 12px; background: #334155; border: none; border-radius: 10px; color: #94a3b8; cursor: pointer; font-size: 14px; }
+  .btn-submit { flex: 2; padding: 12px; border: none; border-radius: 10px; color: white; cursor: pointer; font-size: 14px; font-weight: 600; }
+  .btn-submit.emergency { background: #dc2626; }
+  .btn-submit.complaint { background: #d97706; }
+
+  /* TOAST */
+  .toast {
+    position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
+    z-index: 300; background: #1e293b; border: 1px solid #334155;
+    border-radius: 12px; padding: 12px 20px; font-size: 14px;
+    display: none; animation: slideDown 0.3s ease;
+  }
+  .toast.show { display: block; }
+  .toast.success { border-color: #22c55e; color: #86efac; }
+  .toast.error { border-color: #ef4444; color: #fca5a5; }
+  @keyframes slideDown { from{transform:translateX(-50%) translateY(-10px);opacity:0} to{transform:translateX(-50%) translateY(0);opacity:1} }
+</style>
+</head>
+<body>
+
+<!-- AUTH SCREEN -->
+<div id="auth-screen">
+  <div class="auth-box">
+    <div class="auth-logo">
+      <div class="bus-icon">🚌</div>
+      <h1>Smart Bus Tracker</h1>
+      <p>College Transportation System</p>
+    </div>
+    <div class="tab-btns">
+      <button class="tab-btn active" onclick="switchTab('login')">Login</button>
+      <button class="tab-btn" onclick="switchTab('register')">Register</button>
+    </div>
+
+    <!-- LOGIN FORM -->
+    <div id="login-form">
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="login-username" placeholder="Enter username">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Enter password">
+      </div>
+      <button class="btn-primary" onclick="login()">Login</button>
+      <div id="login-msg" class="auth-msg"></div>
+    </div>
+
+    <!-- REGISTER FORM -->
+    <div id="register-form" style="display:none">
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="reg-username" placeholder="Choose username">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="reg-password" placeholder="Min 6 characters">
+      </div>
+      <div class="form-group">
+        <label>Register Number</label>
+        <input type="text" id="reg-regno" placeholder="e.g. 21CSE001">
+      </div>
+      <div class="form-group">
+        <label>Bus Stop</label>
+        <select id="reg-stop">
+          <option value="">Select your stop</option>
+          <option>Gandhipuram</option>
+          <option>RS Puram</option>
+          <option>Peelamedu</option>
+          <option>Singanallur</option>
+          <option>Hopes College</option>
+          <option>Ukkadam</option>
+          <option>Saibaba Colony</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Department</label>
+        <select id="reg-dept">
+          <option value="">Select department</option>
+          <option>CSE</option><option>ECE</option><option>EEE</option>
+          <option>MECH</option><option>CIVIL</option><option>IT</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Year</label>
+        <select id="reg-year">
+          <option value="">Select year</option>
+          <option>1</option><option>2</option><option>3</option><option>4</option>
+        </select>
+      </div>
+      <button class="btn-primary" onclick="register()">Register</button>
+      <div id="reg-msg" class="auth-msg"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app-screen">
+  <div class="top-bar">
+    <div class="top-bar-left">
+      <div class="status-dot" id="status-dot"></div>
+      <h2>🚌 Bus Tracker</h2>
+    </div>
+    <button class="logout-btn" onclick="logout()">Logout</button>
+  </div>
+
+  <div class="bus-card">
+    <div class="bus-stat">
+      <div class="val" id="bus-speed">0</div>
+      <div class="lbl">km/h</div>
+    </div>
+    <div class="bus-divider"></div>
+    <div class="bus-stat">
+      <div class="val" id="bus-status">--</div>
+      <div class="lbl">Status</div>
+    </div>
+    <div class="bus-divider"></div>
+    <div class="bus-stat">
+      <div class="val" id="bus-eta">--</div>
+      <div class="lbl">Min ETA</div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="bottom-panel">
+    <div class="panel-handle"></div>
+    <div class="eta-section">
+      <div class="eta-label">Your Stop ETA</div>
+      <div class="eta-display">
+        <div>
+          <div class="eta-time" id="eta-time">-- <span>min</span></div>
+          <div class="eta-stop" id="eta-stop">Waiting for bus location...</div>
+        </div>
+        <div style="font-size:32px">🚏</div>
+      </div>
+    </div>
+    <div class="action-btns">
+      <button class="action-btn btn-emergency" onclick="showEmergency()">🚨 Emergency</button>
+      <button class="action-btn btn-complaint" onclick="showComplaint()">📝 Complaint</button>
+    </div>
+  </div>
+</div>
+
+<!-- EMERGENCY MODAL -->
+<div class="modal-overlay" id="emergency-modal">
+  <div class="modal">
+    <h3 class="emergency">🚨 Emergency Alert</h3>
+    <div class="emergency-types">
+      <button class="etype-btn" onclick="selectType(this,'accident')">🚗 Accident</button>
+      <button class="etype-btn" onclick="selectType(this,'breakdown')">🔧 Breakdown</button>
+      <button class="etype-btn" onclick="selectType(this,'puncture')">🔩 Puncture</button>
+      <button class="etype-btn" onclick="selectType(this,'other')">⚠️ Other</button>
+    </div>
+    <textarea id="emergency-desc" rows="3" placeholder="Describe the emergency..."></textarea>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('emergency-modal')">Cancel</button>
+      <button class="btn-submit emergency" onclick="submitEmergency()">Send Alert</button>
+    </div>
+  </div>
+</div>
+
+<!-- COMPLAINT MODAL -->
+<div class="modal-overlay" id="complaint-modal">
+  <div class="modal">
+    <h3 class="complaint">📝 Submit Complaint</h3>
+    <textarea id="complaint-text" rows="4" placeholder="Describe your complaint..."></textarea>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('complaint-modal')">Cancel</button>
+      <button class="btn-submit complaint" onclick="submitComplaint()">Submit</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+const SERVER = 'http://localhost:5000';
+let token = localStorage.getItem('bus_token');
+let userStop = localStorage.getItem('bus_stop');
+let map, busMarker, socket;
+let selectedEmergencyType = '';
+
+// ── INIT ──────────────────────────────────────────
+window.onload = () => {
+  if (token) showApp();
+};
+
+// ── AUTH ──────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach((b,i) => b.classList.toggle('active', (tab==='login'&&i===0)||(tab==='register'&&i===1)));
+  document.getElementById('login-form').style.display = tab === 'login' ? 'block' : 'none';
+  document.getElementById('register-form').style.display = tab === 'register' ? 'block' : 'none';
+}
+
+async function login() {
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  const msg = document.getElementById('login-msg');
+  if (!username || !password) { showAuthMsg(msg, 'Fill all fields', 'error'); return; }
+  try {
+    const res = await fetch(`${SERVER}/api/auth/login`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({username, password})
+    });
+    const data = await res.json();
+    if (!res.ok) { showAuthMsg(msg, data.error, 'error'); return; }
+    token = data.token;
+    userStop = data.stop;
+    localStorage.setItem('bus_token', token);
+    localStorage.setItem('bus_stop', userStop);
+    showApp();
+  } catch(e) { showAuthMsg(msg, 'Cannot connect to server', 'error'); }
+}
+
+async function register() {
+  const username = document.getElementById('reg-username').value.trim();
+  const password = document.getElementById('reg-password').value;
+  const regno = document.getElementById('reg-regno').value.trim();
+  const stop = document.getElementById('reg-stop').value;
+  const department = document.getElementById('reg-dept').value;
+  const year = document.getElementById('reg-year').value;
+  const msg = document.getElementById('reg-msg');
+  if (!username||!password||!stop||!department||!year) { showAuthMsg(msg,'Fill all fields','error'); return; }
+  try {
+    const res = await fetch(`${SERVER}/api/auth/register`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({username, password, stop, department, year, regno})
+    });
+    const data = await res.json();
+    if (!res.ok) { showAuthMsg(msg, data.error, 'error'); return; }
+    showAuthMsg(msg, 'Registered! Please login.', 'success');
+    setTimeout(() => switchTab('login'), 1500);
+  } catch(e) { showAuthMsg(msg, 'Cannot connect to server', 'error'); }
+}
+
+function showAuthMsg(el, msg, type) {
+  el.textContent = msg;
+  el.className = `auth-msg ${type}`;
+}
+
+function logout() {
+  localStorage.clear();
+  token = null;
+  location.reload();
+}
+
+// ── APP ───────────────────────────────────────────
+function showApp() {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'flex';
+  initMap();
+  initSocket();
+  setInterval(fetchETA, 15000);
+}
+
+function initMap() {
+  map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+    center: [76.9558, 11.0168],
+    zoom: 13
+  });
+  map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+  const el = document.createElement('div');
+  el.innerHTML = '🚌';
+  el.style.cssText = 'font-size:28px;cursor:pointer;filter:drop-shadow(0 0 6px #3b82f6)';
+  busMarker = new maplibregl.Marker({element: el})
+    .setLngLat([76.9558, 11.0168])
+    .addTo(map);
+}
+
+function initSocket() {
+  socket = io(SERVER);
+  socket.on('connect', () => {
+    document.getElementById('status-dot').classList.add('active');
+  });
+  socket.on('disconnect', () => {
+    document.getElementById('status-dot').classList.remove('active');
+  });
+  socket.on('bus_location', (data) => {
+    updateBusUI(data);
+  });
+  socket.on('new_emergency', () => {
+    showToast('Emergency alert received!', 'error');
+  });
+}
+
+function updateBusUI(data) {
+  document.getElementById('bus-speed').textContent = data.speed || 0;
+  document.getElementById('bus-status').textContent = data.status || '--';
+  if (data.lat && data.lng) {
+    busMarker.setLngLat([data.lng, data.lat]);
+    map.easeTo({ center: [data.lng, data.lat], duration: 3000 });
+    fetchETA();
+  }
+}
+
+async function fetchETA() {
+  if (!userStop || !token) return;
+  try {
+    const res = await fetch(`${SERVER}/api/bus/eta?stop=${encodeURIComponent(userStop)}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await res.json();
+    if (data.eta !== null && data.eta !== undefined) {
+      document.getElementById('eta-time').innerHTML = `${data.eta} <span>min</span>`;
+      document.getElementById('eta-stop').textContent = `To: ${userStop} • ${data.distance_km} km away`;
+      document.getElementById('bus-eta').textContent = data.eta;
+    } else {
+      document.getElementById('eta-time').innerHTML = `-- <span>min</span>`;
+      document.getElementById('eta-stop').textContent = data.message || 'Waiting for bus...';
+      document.getElementById('bus-eta').textContent = '--';
+    }
+  } catch(e) {}
+}
+
+// ── EMERGENCY ─────────────────────────────────────
+function showEmergency() {
+  document.getElementById('emergency-modal').classList.add('show');
+}
+
+function selectType(btn, type) {
+  document.querySelectorAll('.etype-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  selectedEmergencyType = type;
+}
+
+async function submitEmergency() {
+  if (!selectedEmergencyType) { showToast('Select emergency type', 'error'); return; }
+  const description = document.getElementById('emergency-desc').value;
+  try {
+    const res = await fetch(`${SERVER}/api/emergency`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json','Authorization':`Bearer ${token}`},
+      body: JSON.stringify({type: selectedEmergencyType, description})
+    });
+    if (res.ok) {
+      closeModal('emergency-modal');
+      showToast('Emergency alert sent!', 'success');
+      document.getElementById('emergency-desc').value = '';
+      selectedEmergencyType = '';
+      document.querySelectorAll('.etype-btn').forEach(b => b.classList.remove('selected'));
+    }
+  } catch(e) { showToast('Failed to send alert', 'error'); }
+}
+
+// ── COMPLAINT ─────────────────────────────────────
+function showComplaint() {
+  document.getElementById('complaint-modal').classList.add('show');
+}
+
+async function submitComplaint() {
+  const message = document.getElementById('complaint-text').value.trim();
+  if (!message) { showToast('Write your complaint first', 'error'); return; }
+  try {
+    const res = await fetch(`${SERVER}/api/complaints`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json','Authorization':`Bearer ${token}`},
+      body: JSON.stringify({message})
+    });
+    if (res.ok) {
+      closeModal('complaint-modal');
+      showToast('Complaint submitted!', 'success');
+      document.getElementById('complaint-text').value = '';
+    }
+  } catch(e) { showToast('Failed to submit', 'error'); }
+}
+
+// ── UTILS ─────────────────────────────────────────
+function closeModal(id) {
+  document.getElementById(id).classList.remove('show');
+}
+
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `toast show ${type}`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+</script>
+</body>
+</html>
